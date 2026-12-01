@@ -379,6 +379,37 @@ def save_cache(cache, name, items, fetched=None, **more):
         handle.write(gzip.compress(raw.encode(), 9, mtime=0))
 
 
+ANILIST_COPY = re.compile(r"anilist-\d+\.json\.gz")
+ANILIST_COPY_IDS = 50_000  # ids per file of AniList's copy, which keeps each file near 10 MB
+
+
+def read_anilist_copy(cache):
+    """The copy of AniList in the cache, joined from its files (anilist-0.json.gz, ...), or None."""
+    names = [n for n in os.listdir(cache) if ANILIST_COPY.fullmatch(n)] if os.path.isdir(cache) else []
+    copy = None
+    for name in names:
+        part = read_cache(cache, name[:-len(".json.gz")])
+        if copy is None:
+            copy = part
+        else:
+            copy["items"].update(part["items"])
+    return copy
+
+
+def save_anilist_copy(cache, entries, sweep):
+    """Writes AniList's copy as one file per 50,000 ids: GitHub warns about files over 50 MB."""
+    os.makedirs(cache, exist_ok=True)
+    for name in os.listdir(cache):
+        if ANILIST_COPY.fullmatch(name):
+            os.remove(os.path.join(cache, name))
+    parts = {}
+    for i, entry in entries.items():
+        parts.setdefault(int(i) // ANILIST_COPY_IDS, {})[i] = entry
+    fetched = time.time()
+    for k, items in parts.items():
+        save_cache(cache, f"anilist-{k}", items, fetched=fetched, sweep=sweep)
+
+
 # ---------------------------------------------------------------- merging
 
 def year_of(entry):
@@ -665,7 +696,7 @@ def main():
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
 
     def read_anilist():
-        copy = read_cache(args.cache, "anilist") if args.cache and args.anilist_minutes else None
+        copy = read_anilist_copy(args.cache) if args.cache and args.anilist_minutes else None
         if copy:
             return update_anilist(copy, args.anilist_minutes)
         if args.anilist_minutes:
@@ -685,7 +716,7 @@ def main():
 
     if args.cache and not args.limit:
         # AniList's copy lets a machine AniList limits (GitLab's) update it instead of reading it all.
-        save_cache(args.cache, "anilist", anilist, sweep=sweep)
+        save_anilist_copy(args.cache, anilist, sweep)
         for name, (_, saved) in results.items():
             if saved:
                 save_cache(args.cache, name, **saved)

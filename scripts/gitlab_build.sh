@@ -25,6 +25,11 @@ build=false
 if [ "${FORCE_BUILD:-false}" = "true" ] || ! python scripts/pointer.py fresh latest.json --days "$days"; then
   build=true
 fi
+if [ "$build" = true ] && [ -z "${GITLAB_TOKEN:-}" ]; then
+  # A build could not be published without it; the build already here can still go on Pages.
+  echo "WARNING: the copy here needs a new build, but the GITLAB_TOKEN CI/CD variable is missing." >&2
+  build=false
+fi
 
 if [ "$build" = false ] && [ "${FORCE_DEPLOY:-false}" != "true" ]; then
   here=$(python scripts/pointer.py commit latest.json)
@@ -45,10 +50,6 @@ git config --global user.name "AniCaribe index (GitLab CI)"
 git config --global user.email "noreply@gitlab.com"
 
 if [ "$build" = true ]; then
-  if [ -z "${GITLAB_TOKEN:-}" ]; then
-    echo "The GITLAB_TOKEN CI/CD variable is missing, so a build could not be published." >&2
-    exit 1
-  fi
   remote="https://oauth2:${GITLAB_TOKEN}@gitlab.com/${project}.git"
   stamp=$(date -u +%Y%m%d-%H%M)
 

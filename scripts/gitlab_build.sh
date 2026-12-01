@@ -57,6 +57,16 @@ if [ "$build" = true ]; then
   remote="https://oauth2:${GITLAB_TOKEN}@gitlab.com/${project}.git"
   stamp=$(date -u +%Y%m%d-%H%M)
 
+  # Publishing the build needs GITLAB_TOKEN to be allowed to push. Check that before the 40 or more
+  # minutes of building (a dry run sends nothing), so a token that has expired or lacks the
+  # write_repository scope fails the job in seconds.
+  if ! GIT_TERMINAL_PROMPT=0 git push --dry-run -q "$remote" HEAD:refs/heads/push-check; then
+    echo "ERROR: the GITLAB_TOKEN CI/CD variable cannot push to this repository, so a build could" >&2
+    echo "not be published. Replace it with a personal access token that has the write_repository" >&2
+    echo "scope and has not expired." >&2
+    exit 1
+  fi
+
   git clone -q --depth 1 --branch cache "$reader" cache || mkdir -p cache
   rm -rf cache/.git
 

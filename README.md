@@ -116,9 +116,7 @@ A pipeline schedule runs `.gitlab-ci.yml` once a day (`scripts/gitlab_build.sh`)
 copy can be read, it stops within seconds and leaves Pages as it is. If GitHub's copy cannot be
 read, it puts the newest build in the repository on Pages. Once the copy there is a week old,
 it runs the build on GitLab, publishes it to the repository the same way, and puts it on
-Pages. A build there takes 45 to 65 minutes, so a month of weekly builds stays within the 400 CI
-minutes of GitLab's free plan. If the minutes run out, the builds pause
-until the 1st; nothing is charged. It needs the same token as a masked, protected CI/CD variable
+Pages. It needs the same token as a masked, protected CI/CD variable
 named `GITLAB_TOKEN`. "Run pipeline" with `FORCE_BUILD` set to `true` builds straight away, and `FORCE_DEPLOY` set
 to `true` only puts the newest build on Pages, straight away.
 
@@ -128,8 +126,8 @@ differs from GitHub's:
 - AniList is updated from its copy on the `cache` branch for 35 minutes (`--anilist-minutes`),
   while MangaDex is read anyway: first the ids added since, then the titles releasing or about to
   be, most popular first, then the next stretch of ids from where the last build stopped. Every
-  title is read again every six weeks or so, and titles AniList removed are dropped then. Only the
-  titles that changed cannot be asked for: AniList marks thousands of titles as updated every hour.
+  title is read again every six weeks or so, and titles AniList removed are dropped then. Asking
+  for only the titles that changed does not work: AniList marks thousands as updated every hour.
   If AniList stops answering, the titles not read keep their copy.
 - The slower catalogues are read again once a month, not weekly, and a read stops after an hour
   (`--slow-minutes`). One that fails or stops short keeps its copy for another month.

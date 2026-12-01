@@ -39,11 +39,15 @@ https://cdn.jsdelivr.net/gh/incogone/anicaribe-meta@main/latest.json
 }
 ```
 
-The GitLab copy has its own `latest.json`, whose `base` is on gitlab.com:
+The GitLab copy is served by GitLab Pages, each build in a folder named after its commit, with
+its own `latest.json`:
 
 ```
-https://gitlab.com/Incogone/anicaribe-meta/-/raw/main/latest.json
+https://incogone.gitlab.io/anicaribe-meta/latest.json
 ```
+
+Pages is used rather than GitLab's raw file addresses because those allow only 60
+unauthenticated requests an hour from one IP address; Pages allows 1,000 every 50 seconds.
 
 The app reads both and uses the newer build. When both name the same commit, either host can
 serve its files.
@@ -107,13 +111,15 @@ Actions tab. Tick "refresh" to read the weekly catalogues again straight away.
 
 ### On GitLab
 
-A pipeline schedule runs `.gitlab-ci.yml` once a day. While GitHub's copies keep arriving, it
-finds its `latest.json` less than a week old and stops within seconds. Once the copy there is a
-week old, it runs the same build on GitLab (`scripts/gitlab_build.sh`) and publishes it there the
-same way. It reads the slower catalogues again only once a month, so a month of weekly builds
+A pipeline schedule runs `.gitlab-ci.yml` once a day (`scripts/gitlab_build.sh`). While GitHub's
+copy can be read, it stops within seconds and leaves Pages as it is. If GitHub's copy cannot be
+read, it puts the newest build in the repository on Pages. Once the copy there is a week old,
+it runs the same build on GitLab, publishes it to the repository the same way, and puts it on
+Pages. It reads the slower catalogues again only once a month, so a month of weekly builds
 stays within the 400 CI minutes of GitLab's free plan. If the minutes run out, the builds pause
 until the 1st; nothing is charged. It needs the same token as a masked, protected CI/CD variable
-named `GITLAB_TOKEN`. "Run pipeline" with `FORCE_BUILD` set to `true` builds straight away.
+named `GITLAB_TOKEN`. "Run pipeline" with `FORCE_BUILD` set to `true` builds straight away, and `FORCE_DEPLOY` set
+to `true` puts the newest build on Pages straight away.
 
 The code lives on GitHub. Each copy replaces the code on GitLab's `main` with GitHub's, so change
 it on GitHub.

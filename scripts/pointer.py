@@ -1,33 +1,69 @@
-"""Writes latest.json, the file the app reads first, and tells how old one is.
+"""Writes latest.json, the file the app reads first, and answers questions about one.
 
     python scripts/pointer.py write --manifest out/manifest.json --commit SHA --host github|gitlab \
-        --repo OWNER/NAME --out latest.json
+        --repo OWNER/NAME [--pages-url URL] --out latest.json
     python scripts/pointer.py fresh latest.json --days 6.5
+    python scripts/pointer.py commit latest.json|URL
+    python scripts/pointer.py reachable URL
 
 `fresh` exits 0 when the build that latest.json points at is younger than --days, and 1 when it is
-older or cannot be read.
+older or cannot be read. `commit` prints the commit a latest.json (a file or an address) names, and
+exits 1 if it cannot be read. `reachable` exits 0 when the address serves a latest.json.
+
+On GitLab the files are served by GitLab Pages, under a folder named after the commit. GitLab's raw
+file addresses allow only 60 requests an hour from one IP address, which a few phones sharing one
+connection would use up; Pages allows 1,000 every 50 seconds.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+import urllib.request
 from datetime import datetime, timedelta, timezone
 
+PAGES_URL = "https://incogone.gitlab.io/anicaribe-meta"
 
-def addresses(host: str, repo: str, commit: str) -> tuple[str, str | None]:
+
+def addresses(host: str, repo: str, commit: str, pages_url: str) -> tuple[str, str | None]:
     """Where a commit's files are served from on each host: the main address and a fallback."""
     if host == "github":
         return f"https://cdn.jsdelivr.net/gh/{repo}@{commit}/", f"https://raw.githubusercontent.com/{repo}/{commit}/"
     if host == "gitlab":
-        return f"https://gitlab.com/{repo}/-/raw/{commit}/", None
+        return f"{pages_url.rstrip('/')}/{commit}/", None
     raise SystemExit(f"Unknown host {host!r}")
+
+
+def read(source: str) -> dict:
+    if source.startswith("https://"):
+        request = urllib.request.Request(source, headers={"User-Agent": "anicaribe-meta-ci"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)
+    with open(source, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def commit(args) -> int:
+    try:
+        print(read(args.source)["commit"])
+        return 0
+    except Exception as error:  # an address that is down or missing is an answer, not a crash
+        print(f"{args.source}: {error}", file=sys.stderr)
+        return 1
+
+
+def reachable(args) -> int:
+    try:
+        return 0 if read(args.url).get("commit") else 1
+    except Exception as error:
+        print(f"{args.url}: {error}", file=sys.stderr)
+        return 1
 
 
 def write(args) -> int:
     with open(args.manifest, encoding="utf-8") as handle:
         manifest = json.load(handle)
-    base, fallback = addresses(args.host, args.repo, args.commit)
+    base, fallback = addresses(args.host, args.repo, args.commit, args.pages_url)
     latest = {
         "schema": manifest["schema"],
         "built": manifest["built"],
@@ -65,12 +101,17 @@ def main() -> int:
     w.add_argument("--commit", required=True)
     w.add_argument("--host", required=True, choices=["github", "gitlab"])
     w.add_argument("--repo", required=True, help="owner/name on that host")
+    w.add_argument("--pages-url", default=PAGES_URL, help="the GitLab Pages site, for --host gitlab")
     w.add_argument("--out", required=True)
     f = commands.add_parser("fresh")
     f.add_argument("latest")
     f.add_argument("--days", type=float, required=True)
+    c = commands.add_parser("commit")
+    c.add_argument("source")
+    r = commands.add_parser("reachable")
+    r.add_argument("url")
     args = parser.parse_args()
-    return write(args) if args.command == "write" else fresh(args)
+    return {"write": write, "fresh": fresh, "commit": commit, "reachable": reachable}[args.command](args)
 
 
 if __name__ == "__main__":

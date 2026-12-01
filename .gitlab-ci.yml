@@ -1,10 +1,12 @@
-# The GitLab copy of the index (gitlab.com/Incogone/anicaribe-meta).
+# The GitLab copy of the index (gitlab.com/Incogone/anicaribe-meta), served by GitLab Pages at
+# https://incogone.gitlab.io/anicaribe-meta/latest.json.
 #
 # GitHub builds the index every day and copies each build here (scripts/copy_to_gitlab.sh). A
-# schedule runs this pipeline once a day, and it does nothing while that copy is less than a week
-# old. If GitHub stops, the index is built here instead, once a week, which stays inside the 400 CI
-# minutes a month that GitLab's free plan includes. Running out of minutes only pauses the builds
-# until the 1st; nothing is ever charged.
+# schedule runs this pipeline once a day. While GitHub's copy can be read, it ends within seconds.
+# If GitHub's copy cannot be read, the newest build here goes on Pages. If the copy here is a week
+# old, the index is built here, once a week, which stays inside the 400 CI minutes a month that
+# GitLab's free plan includes. Running out of minutes only pauses the builds until the 1st; nothing
+# is ever charged. See scripts/gitlab_build.sh.
 #
 # Pushes never start a pipeline (GitHub's copies arrive as pushes): only the schedule and the
 # "Run pipeline" button do.
@@ -18,10 +20,20 @@ variables:
   BUILD_AFTER_DAYS: "6.5"
   FORCE_BUILD:
     value: "false"
-    description: "true builds now, however recent the copy here is"
+    description: "true builds the index now, however recent the copy here is"
+  FORCE_DEPLOY:
+    value: "false"
+    description: "true puts the newest build here on Pages now, even while GitHub's copy can be read"
 
-build:
+pages:
   image: python:3.12-slim
   timeout: 3h
   script:
     - bash scripts/gitlab_build.sh
+  # Exit code 3 means there was nothing to do. The job then counts as passed with a warning and
+  # leaves the Pages site as it is.
+  allow_failure:
+    exit_codes: [3]
+  artifacts:
+    paths:
+      - public

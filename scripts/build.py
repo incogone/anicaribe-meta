@@ -11,6 +11,11 @@ AniList and MangaDex are read in full on every run. The other catalogues cost ma
 and change slowly. A copy of each is kept in --cache, and a catalogue is read again only when its
 copy is a week old (--refresh-after changes that). If a catalogue cannot be read, its last copy is used. AniList and MangaDex must
 both be read in full, or nothing is written.
+
+A copy of AniList is kept in --cache too. On a machine AniList allows only a few requests a minute
+(GitLab's), --anilist-minutes updates that copy instead of reading all of AniList, and
+--slow-minutes stops a slower catalogue's read before it can use up the job's time. See
+update_anilist() and cached_catalogue().
 """
 from __future__ import annotations
 
@@ -30,7 +35,7 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import catalogs  # noqa: E402
-from net import fetch, log  # noqa: E402
+from net import fetch, log, stop_after  # noqa: E402
 from text import clean_description, title_key, unique  # noqa: E402
 
 ANILIST = "https://graphql.anilist.co"
@@ -45,7 +50,7 @@ ANILIST_FIELDS = (
     "nextAiringEpisode{airingAt episode} updatedAt"
 )
 IDS_PER_PAGE = 50
-PAGES_PER_REQUEST = 8  # 400 ids a request keeps a full pass to a few hundred requests
+PAGES_PER_REQUEST = 8  # 400 ids a request; AniList still counts each page as a request
 DESCRIPTION_LIMIT = 800
 SHORT_DESCRIPTION = 400
 SEARCH_PART_ROWS = 50000        # about 3 MB compressed per part
@@ -119,37 +124,125 @@ def anilist_entry(media):
     })
 
 
+def anilist_top(limit=None):
+    """The highest AniList id to read, with room for entries added during the run."""
+    latest, _ = fetch(ANILIST, body={"query": "{Page(perPage:1){media(sort:ID_DESC){id}}}"})
+    top = latest["data"]["Page"]["media"][0]["id"] + 2000
+    return min(top, limit) if limit else top
+
+
+def anilist_pages(pages, where):
+    """One AniList request made of several aliased pages (GraphQL `Page` fields). Returns each
+    page's entries, in order, then waits long enough to stay under AniList's rate limit."""
+    began = time.monotonic()
+    query = " ".join(f"p{k}:{page}" for k, page in enumerate(pages))
+    data, headers = fetch(ANILIST, body={"query": "{" + query + "}"})
+    if data.get("errors"):
+        raise RuntimeError(f"AniList error at {where}: {data['errors']}")
+    found = [[anilist_entry(media) for media in data["data"][f"p{k}"]["media"]] for k in range(len(pages))]
+    # Stay under the published rate limit with room to spare. AniList counts every page in a
+    # request against it (30 a minute in 2026), not the request, so 8 pages use 8 of the 30.
+    per_minute = int(headers.get("X-RateLimit-Limit") or 30)
+    spacing = len(pages) * 60 / max(per_minute - 3, 1)
+    remaining = int(headers.get("X-RateLimit-Remaining") or per_minute)
+    time.sleep(max(spacing - (time.monotonic() - began), 0) + (5 if remaining < len(pages) + 2 else 0))
+    return found
+
+
+def anilist_ids(first, last):
+    """AniList's entries with ids from first to last, 400 ids a request. Yields (start, end,
+    entries) after each request, end exclusive, so a caller can stop between requests."""
+    chunk = IDS_PER_PAGE * PAGES_PER_REQUEST
+    for start in range(first, last + 1, chunk):
+        pages = []
+        for k in range(PAGES_PER_REQUEST):
+            low = start + k * IDS_PER_PAGE
+            ids = ",".join(str(i) for i in range(low, low + IDS_PER_PAGE))
+            pages.append(f"Page(perPage:{IDS_PER_PAGE}){{media(id_in:[{ids}]){{{ANILIST_FIELDS}}}}}")
+        found = anilist_pages(pages, f"id {start}")
+        yield start, start + chunk, {entry["id"]: entry for page in found for entry in page}
+
+
+def anilist_list(arguments, most):
+    """The first `most` entries of an AniList list (`arguments` filters and sorts it), 400 a
+    request. Yields the entries after each request. AniList lists stop at 5,000 entries."""
+    last_page = min(most, 5000) // IDS_PER_PAGE
+    for first in range(1, last_page + 1, PAGES_PER_REQUEST):
+        numbers = range(first, min(first + PAGES_PER_REQUEST, last_page + 1))
+        found = anilist_pages([f"Page(page:{n},perPage:{IDS_PER_PAGE}){{media({arguments}){{{ANILIST_FIELDS}}}}}"
+                               for n in numbers], arguments)
+        yield {entry["id"]: entry for page in found for entry in page}
+        if len(found[-1]) < IDS_PER_PAGE:
+            return
+
+
 def fetch_anilist(limit=None):
     """Every AniList entry, read by id range: AniList pages only 5,000 entries deep, ids are not."""
-    latest, _ = fetch(ANILIST, body={"query": "{Page(perPage:1){media(sort:ID_DESC){id}}}"})
-    top = latest["data"]["Page"]["media"][0]["id"] + 2000  # room for entries added during the run
-    if limit:
-        top = min(top, limit)
+    top = anilist_top(limit)
     found = {}
-    chunk = IDS_PER_PAGE * PAGES_PER_REQUEST
     log(f"AniList: reading ids 1 to {top}")
-    for start in range(1, top + 1, chunk):
-        parts = []
-        for k in range(PAGES_PER_REQUEST):
-            first = start + k * IDS_PER_PAGE
-            ids = ",".join(str(i) for i in range(first, first + IDS_PER_PAGE))
-            parts.append(f"p{k}:Page(perPage:{IDS_PER_PAGE}){{media(id_in:[{ids}]){{{ANILIST_FIELDS}}}}}")
-        began = time.monotonic()
-        data, headers = fetch(ANILIST, body={"query": "{" + " ".join(parts) + "}"})
-        if data.get("errors"):
-            raise RuntimeError(f"AniList error at id {start}: {data['errors']}")
-        for page in data["data"].values():
-            for media in page["media"]:
-                found[media["id"]] = anilist_entry(media)
-        if (start // chunk) % 50 == 0:
+    for n, (start, _, entries) in enumerate(anilist_ids(1, top)):
+        found.update(entries)
+        if n % 50 == 0:
             log(f"  AniList: id {start}, {len(found)} titles so far")
-        # Stay under the published rate limit (requests per minute) with room to spare.
-        per_minute = int(headers.get("X-RateLimit-Limit") or 30)
-        spacing = 60 / max(per_minute - 3, 1)
-        remaining = int(headers.get("X-RateLimit-Remaining") or per_minute)
-        time.sleep(max(spacing - (time.monotonic() - began), 0) + (5 if remaining < 3 else 0))
     log(f"AniList: {len(found)} titles")
     return found
+
+
+def update_anilist(copy, minutes):
+    """AniList brought up to date from the copy of it in the cache, within `minutes`. Returns the
+    entries and the id the next run carries on from.
+
+    This is for machines AniList allows only a few requests a minute, such as GitLab's: there,
+    reading every id takes more than the three hours a job may run. Only the titles that changed
+    would be worth reading, but AniList marks thousands of titles as updated every hour, so they
+    cannot be told apart. Instead, while there is time, in this order:
+
+    1. the ids added since the copy was made;
+    2. the titles that change most, those releasing or about to be, most popular first;
+    3. the next stretch of ids, from where the last run stopped, so that every title is read again
+       every few runs and titles AniList removed are dropped.
+
+    Every title not read keeps its copy. If AniList stops answering, the rest keeps its copy too.
+    """
+    found = {int(i): entry for i, entry in copy["items"].items()}
+    sweep = copy.get("sweep") or 1
+    deadline = time.monotonic() + minutes * 60
+    age = (time.time() - copy["fetched"]) / 86400
+    log(f"AniList: {len(found)} titles from the copy of {age:.1f} days ago; reading what changed for up to {minutes:g} minutes")
+    try:
+        top = anilist_top()
+        added = 0
+        for _, _, entries in anilist_ids(max(found, default=0) + 1, top):
+            added += sum(1 for i in entries if i not in found)
+            found.update(entries)
+            if time.monotonic() > deadline:
+                break
+        log(f"  AniList: {added} new titles")
+        for status, most in (("RELEASING", 5000), ("NOT_YET_RELEASED", 2000)):
+            count = 0
+            for entries in anilist_list(f"status:{status},sort:POPULARITY_DESC", most):
+                found.update(entries)
+                count += len(entries)
+                if time.monotonic() > deadline:
+                    break
+            log(f"  AniList: {count} {status.lower().replace('_', ' ')} titles read again")
+        swept = 0
+        while time.monotonic() < deadline and swept < top:
+            if sweep > top:
+                sweep = 1
+            for start, end, entries in anilist_ids(sweep, top):
+                for i in range(start, end):
+                    found.pop(i, None)
+                found.update(entries)
+                sweep, swept = end, swept + end - start
+                if time.monotonic() > deadline or swept >= top:
+                    break
+        log(f"  AniList: {swept} ids read again; the next run carries on from id {sweep}")
+    except Exception as error:  # AniList turning this machine away must not stop the build
+        log(f"  AniList: stopped early ({type(error).__name__}: {str(error)[:200]}); the rest keeps its copy")
+    log(f"AniList: {len(found)} titles")
+    return found, sweep
 
 
 # ---------------------------------------------------------------- MangaDex
@@ -238,36 +331,50 @@ def read_cache(cache, name):
         return json.load(handle)
 
 
-def cached_catalogue(cache, name, read, limit, force, skip):
-    """The catalogue's last copy if it is recent enough, otherwise a fresh read of it."""
+def cached_catalogue(cache, name, read, limit, force, skip, minutes=None):
+    """The catalogue's last copy if it is recent enough, otherwise a fresh read of it. Returns the
+    items and what to write to the cache: None, or save_cache's arguments.
+
+    With `minutes`, a read stops after that long. A read that fails or stops short keeps the last
+    copy, and is not tried again until the copy would be due once more: a GitLab run cannot afford
+    to try a catalogue that will not read every week."""
     copy = read_cache(cache, name) if cache else None
     age = time.time() - copy["fetched"] if copy else None
-    if copy and (name in skip or (not force and age < REFRESH_AFTER.total_seconds())):
+    since_tried = time.time() - max(copy["fetched"], copy.get("tried", 0)) if copy else None
+    if copy and (name in skip or (not force and since_tried < REFRESH_AFTER.total_seconds())):
         log(f"{name}: using the copy from {age / 86400:.1f} days ago ({len(copy['items'])} entries)")
-        return copy["items"], False
+        return copy["items"], None
+
+    def keep_copy():
+        if minutes:
+            log(f"{name}: using the copy from {age / 86400:.1f} days ago instead; trying again in {REFRESH_AFTER.total_seconds() / 86400:g} days")
+            return copy["items"], {"items": copy["items"], "fetched": copy["fetched"], "tried": time.time()}
+        log(f"{name}: using the copy from {age / 86400:.1f} days ago instead")
+        return copy["items"], None
+
     if name in skip:
         log(f"{name}: skipped, and there is no earlier copy")
-        return {}, False
+        return {}, None
     try:
-        log(f"{name}: reading")
+        log(f"{name}: reading" + (f" for up to {minutes:g} minutes" if minutes else ""))
+        stop_after(minutes)
         items = read(limit)
     except Exception as error:  # a site being down must not stop the whole build
         log(f"{name}: FAILED ({type(error).__name__}: {str(error)[:200]})")
         traceback.print_exc()
-        if copy:
-            log(f"{name}: using the copy from {age / 86400:.1f} days ago instead")
-            return copy["items"], False
-        return {}, False
+        return keep_copy() if copy else ({}, None)
+    finally:
+        stop_after(None)
     if copy and len(items) < len(copy["items"]) * 0.5 and not limit:
-        log(f"{name}: only {len(items)} entries against {len(copy['items'])} last time; keeping the old copy")
-        return copy["items"], False
+        log(f"{name}: only {len(items)} entries against {len(copy['items'])} last time")
+        return keep_copy()
     log(f"{name}: {len(items)} entries")
-    return items, True
+    return items, {"items": items}
 
 
-def save_cache(cache, name, items):
+def save_cache(cache, name, items, fetched=None, **more):
     os.makedirs(cache, exist_ok=True)
-    raw = json.dumps({"fetched": time.time(), "items": items}, ensure_ascii=False, separators=(",", ":"))
+    raw = json.dumps({"fetched": fetched or time.time(), "items": items, **more}, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(cache, f"{name}.json.gz"), "wb") as handle:
         handle.write(gzip.compress(raw.encode(), 9, mtime=0))
 
@@ -547,24 +654,41 @@ def main():
     parser.add_argument("--refresh-after", type=float, default=REFRESH_AFTER.total_seconds() / 86400,
                         help="days before a slower catalogue's copy is read again (default 6.5)")
     parser.add_argument("--skip", default="", help="comma-separated catalogues to use only from the cache")
+    parser.add_argument("--anilist-minutes", type=float,
+                        help="update the copy of AniList in --cache for at most this many minutes instead "
+                             "of reading all of it (for machines AniList allows only a few requests a minute)")
+    parser.add_argument("--slow-minutes", type=float,
+                        help="stop re-reading a slower catalogue after this many minutes; one that fails or "
+                             "stops short keeps its copy until it is due again")
     args = parser.parse_args()
     REFRESH_AFTER = timedelta(days=args.refresh_after)
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
 
+    def read_anilist():
+        copy = read_cache(args.cache, "anilist") if args.cache and args.anilist_minutes else None
+        if copy:
+            return update_anilist(copy, args.anilist_minutes)
+        if args.anilist_minutes:
+            log("AniList: there is no copy of it in the cache, so all of it is read")
+        return fetch_anilist(args.limit), 1
+
     slow = slow_catalogues()
     with ThreadPoolExecutor(max_workers=len(slow) + 2) as pool:
-        anilist_job = pool.submit(fetch_anilist, args.limit)
+        anilist_job = pool.submit(read_anilist)
         mangadex_job = pool.submit(fetch_mangadex, args.limit)
-        slow_jobs = {name: pool.submit(cached_catalogue, args.cache, name, read, args.limit, args.refresh, skip)
+        slow_jobs = {name: pool.submit(cached_catalogue, args.cache, name, read, args.limit, args.refresh, skip,
+                                       args.slow_minutes)
                      for name, read in slow.items()}
-        anilist = anilist_job.result()
+        anilist, sweep = anilist_job.result()
         mangadex = mangadex_job.result()
         results = {name: job.result() for name, job in slow_jobs.items()}
 
     if args.cache and not args.limit:
-        for name, (items, fresh) in results.items():
-            if fresh:
-                save_cache(args.cache, name, items)
+        # AniList's copy lets a machine AniList limits (GitLab's) update it instead of reading it all.
+        save_cache(args.cache, "anilist", anilist, sweep=sweep)
+        for name, (_, saved) in results.items():
+            if saved:
+                save_cache(args.cache, name, **saved)
 
     servers = {name[len("server-"):]: items for name, (items, _) in results.items() if name.startswith("server-")}
     anilist_manga = {i: e for i, e in anilist.items() if e["type"] == "manga"}

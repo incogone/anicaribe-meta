@@ -39,6 +39,19 @@ class Gone(Exception):
     """The address answered 404 or 410: there is nothing there."""
 
 
+class OutOfTime(Exception):
+    """The time stop_after() gave this thread has run out."""
+
+
+_limits = threading.local()
+
+
+def stop_after(minutes):
+    """From now on, fetch() calls in this thread raise OutOfTime once `minutes` have passed.
+    None lifts the limit."""
+    _limits.deadline = time.monotonic() + minutes * 60 if minutes else None
+
+
 def fetch(url, *, body=None, form=None, headers=None, kind="json", attempts=7, timeout=90, browser=False, retry_on=()):
     """One HTTP call with retries. Honours Retry-After and backs off on errors.
 
@@ -58,6 +71,9 @@ def fetch(url, *, body=None, form=None, headers=None, kind="json", attempts=7, t
     sent.update(headers or {})
     delay = 5
     for attempt in range(1, attempts + 1):
+        deadline = getattr(_limits, "deadline", None)
+        if deadline and time.monotonic() > deadline:
+            raise OutOfTime(url)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data, sent), timeout=timeout) as response:
                 raw = response.read()

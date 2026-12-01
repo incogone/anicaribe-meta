@@ -2,7 +2,7 @@
 # The GitLab pipeline's one job, `pages` (see .gitlab-ci.yml). It ends one of three ways:
 #
 # 1. The copy here is a week old, so GitHub has stopped sending its builds: build the index here,
-#    publish it to this repository, and put it on GitLab Pages.
+#    publish it to this repository, and put it on GitLab Pages. A build takes 45 to 65 minutes.
 # 2. GitHub's copy cannot be read, and Pages does not yet serve the newest build here: put that
 #    build on Pages.
 # 3. Neither: exit with code 3, which .gitlab-ci.yml allows. A `pages` job that succeeds replaces
@@ -34,13 +34,6 @@ if [ "$build" = true ] && [ -z "${GITLAB_TOKEN:-}" ]; then
   echo "WARNING: the copy here needs a new build, but the GITLAB_TOKEN CI/CD variable is missing." >&2
   build=false
 fi
-if [ "$build" = true ] && ! python scripts/anilist_probe.py; then
-  # GitLab's shared machines share their internet addresses with other jobs, and AniList limits
-  # each address. When it is refusing this one, a build would spend hours waiting; try again on
-  # the next day's run, and meanwhile make sure Pages has the build already here.
-  echo "WARNING: AniList is turning this machine away, so the index is not built today." >&2
-  build=false
-fi
 
 if [ "$build" = false ] && [ "${FORCE_DEPLOY:-false}" != "true" ]; then
   here=$(python scripts/pointer.py commit latest.json)
@@ -67,9 +60,14 @@ if [ "$build" = true ]; then
   git clone -q --depth 1 --branch cache "$reader" cache || mkdir -p cache
   rm -rf cache/.git
 
-  # Here the slower catalogues are read again once a month, not weekly: reading them all takes two
-  # hours or more, and the free plan has 400 minutes a month.
-  python scripts/build.py --out out --cache cache --previous latest.json --refresh-after 28
+  # A job here may run for 3 hours, and the free plan has 400 minutes a month, so:
+  # - AniList is not read in full (that takes almost 3 hours: AniList allows 30 pages a minute).
+  #   The copy of it on the cache branch is updated for 35 minutes, while MangaDex is read anyway:
+  #   new titles, titles releasing or about to, and the next stretch of the rest.
+  # - The slower catalogues are read again once a month, not weekly, and a read stops after an
+  #   hour; one that fails or stops short keeps its copy for another month.
+  python scripts/build.py --out out --cache cache --previous latest.json --refresh-after 28 \
+    --anilist-minutes 35 --slow-minutes 60
 
   cd cache
   git init -q -b cache

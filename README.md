@@ -97,7 +97,8 @@ Covers are stored short. `manifest.json` gives the address pattern for each kind
 Actions tab. Tick "refresh" to read the weekly catalogues again straight away.
 
 1. `scripts/build.py` reads all of AniList (400 ids per request, at its rate limit) and all of
-   MangaDex.
+   MangaDex. AniList counts every page of a request against its limit of 30 a minute, so reading
+   all of it takes almost 3 hours. A copy of it is kept on the `cache` branch for GitLab.
 2. The weekly catalogues are kept on the `cache` branch and read again once their copy is a week
    old. A catalogue that fails, or comes back with less than half of what it had, keeps its last
    copy.
@@ -114,23 +115,33 @@ Actions tab. Tick "refresh" to read the weekly catalogues again straight away.
 A pipeline schedule runs `.gitlab-ci.yml` once a day (`scripts/gitlab_build.sh`). While GitHub's
 copy can be read, it stops within seconds and leaves Pages as it is. If GitHub's copy cannot be
 read, it puts the newest build in the repository on Pages. Once the copy there is a week old,
-it runs the same build on GitLab, publishes it to the repository the same way, and puts it on
-Pages. It reads the slower catalogues again only once a month, so a month of weekly builds
-stays within the 400 CI minutes of GitLab's free plan. If the minutes run out, the builds pause
+it runs the build on GitLab, publishes it to the repository the same way, and puts it on
+Pages. A build there takes 45 to 65 minutes, so a month of weekly builds stays within the 400 CI
+minutes of GitLab's free plan. If the minutes run out, the builds pause
 until the 1st; nothing is charged. It needs the same token as a masked, protected CI/CD variable
 named `GITLAB_TOKEN`. "Run pipeline" with `FORCE_BUILD` set to `true` builds straight away, and `FORCE_DEPLOY` set
 to `true` only puts the newest build on Pages, straight away.
 
-GitLab's shared machines share their internet addresses with other jobs, and AniList limits each
-address. Before building, `scripts/anilist_probe.py` asks AniList a few times; if it is turning
-the machine away, the build is skipped until the next day's run instead of waiting for hours.
+A GitLab job may run for 3 hours, which is not enough to read all of AniList, so a build there
+differs from GitHub's:
+
+- AniList is updated from its copy on the `cache` branch for 35 minutes (`--anilist-minutes`),
+  while MangaDex is read anyway: first the ids added since, then the titles releasing or about to
+  be, most popular first, then the next stretch of ids from where the last build stopped. Every
+  title is read again every six weeks or so, and titles AniList removed are dropped then. Only the
+  titles that changed cannot be asked for: AniList marks thousands of titles as updated every hour.
+  If AniList stops answering, the titles not read keep their copy.
+- The slower catalogues are read again once a month, not weekly, and a read stops after an hour
+  (`--slow-minutes`). One that fails or stops short keeps its copy for another month.
+
+The first copy of AniList has to come from a full read, on GitHub or on a PC.
 
 The code lives on GitHub. Each copy replaces the code on GitLab's `main` with GitHub's, so change
 it on GitHub.
 
 A build is not published if any of these happens. The previous data stays in place.
 
-- AniList or MangaDex fails.
+- AniList or MangaDex fails. (On GitLab, AniList's copy is used for what could not be read.)
 - The build loses more than 10% of its anime or AniList manga.
 - The data comes close to jsDelivr's 150 MB limit, or one file is over its 20 MB limit.
 

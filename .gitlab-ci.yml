@@ -4,8 +4,8 @@
 # GitHub builds the index every day and copies each build here (scripts/copy_to_gitlab.sh). A
 # schedule runs this pipeline once a day. While GitHub's copy can be read, it ends within seconds.
 # If GitHub's copy cannot be read, the newest build here goes on Pages. If the copy here is a week
-# old, the index is built here, once a week, which stays inside the 400 CI minutes a month that
-# GitLab's free plan includes. Running out of minutes only pauses the builds until the 1st; nothing
+# old, the index is built here, once a week, in 45 to 65 minutes, which stays inside the 400 CI
+# minutes a month that GitLab's free plan includes. Running out of minutes only pauses the builds until the 1st; nothing
 # is ever charged. See scripts/gitlab_build.sh.
 #
 # Pushes never start a pipeline (GitHub's copies arrive as pushes): only the schedule, the

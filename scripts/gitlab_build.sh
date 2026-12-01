@@ -25,9 +25,20 @@ build=false
 if [ "${FORCE_BUILD:-false}" = "true" ] || ! python scripts/pointer.py fresh latest.json --days "$days"; then
   build=true
 fi
+if [ "${FORCE_DEPLOY:-false}" = "true" ]; then
+  # Only put the newest build here on Pages; never build.
+  build=false
+fi
 if [ "$build" = true ] && [ -z "${GITLAB_TOKEN:-}" ]; then
   # A build could not be published without it; the build already here can still go on Pages.
   echo "WARNING: the copy here needs a new build, but the GITLAB_TOKEN CI/CD variable is missing." >&2
+  build=false
+fi
+if [ "$build" = true ] && ! python scripts/anilist_probe.py; then
+  # GitLab's shared machines share their internet addresses with other jobs, and AniList limits
+  # each address. When it is refusing this one, a build would spend hours waiting; try again on
+  # the next day's run, and meanwhile make sure Pages has the build already here.
+  echo "WARNING: AniList is turning this machine away, so the index is not built today." >&2
   build=false
 fi
 

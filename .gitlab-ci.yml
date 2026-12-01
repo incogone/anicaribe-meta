@@ -8,12 +8,13 @@
 # GitLab's free plan includes. Running out of minutes only pauses the builds until the 1st; nothing
 # is ever charged. See scripts/gitlab_build.sh.
 #
-# Pushes never start a pipeline (GitHub's copies arrive as pushes): only the schedule and the
-# "Run pipeline" button do.
+# Pushes never start a pipeline (GitHub's copies arrive as pushes): only the schedule, the
+# "Run pipeline" button and the API do.
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
     - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "api"
 
 variables:
   GIT_DEPTH: "1"
@@ -23,7 +24,7 @@ variables:
     description: "true builds the index now, however recent the copy here is"
   FORCE_DEPLOY:
     value: "false"
-    description: "true puts the newest build here on Pages now, even while GitHub's copy can be read"
+    description: "true only puts the newest build here on Pages, now, and never builds"
 
 pages:
   image: python:3.12-slim

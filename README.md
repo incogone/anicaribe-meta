@@ -119,7 +119,11 @@ Pages. It reads the slower catalogues again only once a month, so a month of wee
 stays within the 400 CI minutes of GitLab's free plan. If the minutes run out, the builds pause
 until the 1st; nothing is charged. It needs the same token as a masked, protected CI/CD variable
 named `GITLAB_TOKEN`. "Run pipeline" with `FORCE_BUILD` set to `true` builds straight away, and `FORCE_DEPLOY` set
-to `true` puts the newest build on Pages straight away.
+to `true` only puts the newest build on Pages, straight away.
+
+GitLab's shared machines share their internet addresses with other jobs, and AniList limits each
+address. Before building, `scripts/anilist_probe.py` asks AniList a few times; if it is turning
+the machine away, the build is skipped until the next day's run instead of waiting for hours.
 
 The code lives on GitHub. Each copy replaces the code on GitLab's `main` with GitHub's, so change
 it on GitHub.

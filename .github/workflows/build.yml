@@ -96,6 +96,15 @@ jobs:
           old=$(git tag -l 'data-*' | sort | head -n -14)
           if [ -n "$old" ]; then git push -q origin --delete $old; fi
 
+      # The app falls back to this copy when GitHub or jsDelivr cannot serve the index. A failure here
+      # never fails the build; GitLab's own weekly pipeline covers for a missed copy.
+      - name: Copy to GitLab
+        continue-on-error: true
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          GITLAB_PROJECT: Incogone/anicaribe-meta
+        run: bash scripts/copy_to_gitlab.sh
+
       - name: Refresh jsDelivr
         continue-on-error: true
         run: |

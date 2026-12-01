@@ -1,0 +1,27 @@
+# The GitLab copy of the index (gitlab.com/Incogone/anicaribe-meta).
+#
+# GitHub builds the index every day and copies each build here (scripts/copy_to_gitlab.sh). A
+# schedule runs this pipeline once a day, and it does nothing while that copy is less than a week
+# old. If GitHub stops, the index is built here instead, once a week, which stays inside the 400 CI
+# minutes a month that GitLab's free plan includes. Running out of minutes only pauses the builds
+# until the 1st; nothing is ever charged.
+#
+# Pushes never start a pipeline (GitHub's copies arrive as pushes): only the schedule and the
+# "Run pipeline" button do.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+variables:
+  GIT_DEPTH: "1"
+  BUILD_AFTER_DAYS: "6.5"
+  FORCE_BUILD:
+    value: "false"
+    description: "true builds now, however recent the copy here is"
+
+build:
+  image: python:3.12-slim
+  timeout: 3h
+  script:
+    - bash scripts/gitlab_build.sh

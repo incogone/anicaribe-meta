@@ -1,7 +1,9 @@
 # AniCaribe metadata index
 
 A free, static index of anime and manga, including manhwa and manhua, built for the AniCaribe app.
-A GitHub Action rebuilds it every day, and jsDelivr serves it. There is no server.
+A GitHub Action rebuilds it every day, and jsDelivr serves it. Each build is also copied to
+[GitLab](https://gitlab.com/Incogone/anicaribe-meta), which builds it itself once a week if GitHub
+stops. There is no server.
 
 | | Source | How often it is read |
 | --- | --- | --- |
@@ -36,6 +38,15 @@ https://cdn.jsdelivr.net/gh/incogone/anicaribe-meta@main/latest.json
   "counts": { "anime": 0, "manga": 0, "manhwa": 0, "manhua": 0, "mangaTotal": 0, "onAServer": 0 }
 }
 ```
+
+The GitLab copy has its own `latest.json`, whose `base` is on gitlab.com:
+
+```
+https://gitlab.com/Incogone/anicaribe-meta/-/raw/main/latest.json
+```
+
+The app reads both and uses the newer build. When both name the same commit, either host can
+serve its files.
 
 Every other file is read from `base`. A commit's files never change, so they can be cached for as
 long as you like. jsDelivr can take up to 12 hours to notice a new `latest.json`. Until it does,
@@ -89,6 +100,23 @@ Actions tab. Tick "refresh" to read the weekly catalogues again straight away.
 3. The result is pushed as the only commit on the `data` branch, tagged `data-YYYYMMDD-HHMM`. Only
    the last 14 tags are kept.
 4. `latest.json` on `main` is updated to point at it.
+5. The same commit, its tag, the `cache` branch and a `latest.json` that points at GitLab are
+   pushed to the GitLab copy (`scripts/copy_to_gitlab.sh`). This needs the `GITLAB_TOKEN`
+   repository secret: a GitLab personal access token with the `write_repository` scope. Without
+   it the copy is skipped.
+
+### On GitLab
+
+A pipeline schedule runs `.gitlab-ci.yml` once a day. While GitHub's copies keep arriving, it
+finds its `latest.json` less than a week old and stops within seconds. Once the copy there is a
+week old, it runs the same build on GitLab (`scripts/gitlab_build.sh`) and publishes it there the
+same way. It reads the slower catalogues again only once a month, so a month of weekly builds
+stays within the 400 CI minutes of GitLab's free plan. If the minutes run out, the builds pause
+until the 1st; nothing is charged. It needs the same token as a masked, protected CI/CD variable
+named `GITLAB_TOKEN`. "Run pipeline" with `FORCE_BUILD` set to `true` builds straight away.
+
+The code lives on GitHub. Each copy replaces the code on GitLab's `main` with GitHub's, so change
+it on GitHub.
 
 A build is not published if any of these happens. The previous data stays in place.
 

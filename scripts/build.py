@@ -9,7 +9,7 @@ phone can fetch from a CDN.
 
 AniList and MangaDex are read in full on every run. The other catalogues cost many more requests
 and change slowly. A copy of each is kept in --cache, and a catalogue is read again only when its
-copy is a week old. If a catalogue cannot be read, its last copy is used. AniList and MangaDex must
+copy is a week old (--refresh-after changes that). If a catalogue cannot be read, its last copy is used. AniList and MangaDex must
 both be read in full, or nothing is written.
 """
 from __future__ import annotations
@@ -537,14 +537,18 @@ def build(anilist, works, out, sources):
 
 
 def main():
+    global REFRESH_AFTER
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
     parser.add_argument("--cache", help="folder holding the last copy of each slower catalogue")
     parser.add_argument("--previous", help="the last published latest.json, to refuse a build that lost titles")
     parser.add_argument("--limit", type=int, help="read only this many ids/titles from each source (testing)")
     parser.add_argument("--refresh", action="store_true", help="read every slower catalogue again now")
+    parser.add_argument("--refresh-after", type=float, default=REFRESH_AFTER.total_seconds() / 86400,
+                        help="days before a slower catalogue's copy is read again (default 6.5)")
     parser.add_argument("--skip", default="", help="comma-separated catalogues to use only from the cache")
     args = parser.parse_args()
+    REFRESH_AFTER = timedelta(days=args.refresh_after)
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
 
     slow = slow_catalogues()

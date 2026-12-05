@@ -91,6 +91,39 @@ Covers are stored short. `manifest.json` gives the address pattern for each kind
 - `mal:…` is a MyAnimeList cover
 - `mu:…` is a MangaUpdates cover
 
+## Anime files
+
+Builds made on GitLab also carry the files behind the app's anime screens: title pages, episode
+lists, skip times, the airing calendar and recommendations. Their `latest.json` says so:
+
+```json
+"anime": { "built": "2026-12-06T05:40:12Z", "titles": 21028 }
+```
+
+A build without them has no `anime` key, and the app reads them from the newest copy that has
+them. GitHub's builds leave them out to stay under jsDelivr's 150 MB limit.
+
+| File | Contents |
+| --- | --- |
+| `anime-detail/{id/100}.json.gz` | Title page records keyed by AniList id: ids, titles, format, season, description, genres, score, poster, banner, logo, backdrop and the Bangumi match |
+| `anime-episodes/{id/100}.json.gz` | Episode lists keyed by AniList id: number, title, synopsis, air date, still, runtime and rating |
+| `anime-skip/{id/100}.json.gz` | Opening and ending times for the most popular titles, by episode |
+| `anime-mal/{mal/1000}.json.gz` | MyAnimeList id → AniList id |
+| `anime-schedule/{YYYY-MM}.json.gz` | Every airing in the month, plus a week either side |
+| `anime-backdrops.json.gz` | Landscape pictures for titles AniList has no banner for |
+| `anime-recs/neighbours-v1.tsv.gz` | Which titles are like which, for recommendations |
+| `anime-bundle/index.json.gz`, `anime-bundle/id-map.json.gz` | The offline catalogue and id map the app ships with, for Settings → Re-download metadata |
+
+A group file is absent when no title in it has that kind of data.
+
+They are made by `scripts/anime_stage.sh` from AniList, [TMDB](https://www.themoviedb.org)
+(episode titles, stills and synopses), [ani.zip](https://api.ani.zip) (logos, episode ratings and
+TheTVDB ids), [Fribb's anime-lists](https://github.com/Fribb/anime-lists) (ids across sites) and
+[AniSkip](https://aniskip.com) (skip times). Each source has a time limit per build, and what it
+did not reach keeps its copy from the last build, so a few builds fill in what one cannot. The
+working copy is kept on the `cache` branch as `anime-*.json.gz`. The first one came from a full
+read on a PC.
+
 ## How it updates
 
 `.github/workflows/build.yml` runs every day at 04:23 UTC. It can also be started from the
@@ -119,6 +152,13 @@ it runs the build on GitLab, publishes it to the repository the same way, and pu
 Pages. It needs the same token as a masked, protected CI/CD variable
 named `GITLAB_TOKEN`. "Run pipeline" with `FORCE_BUILD` set to `true` builds straight away, and `FORCE_DEPLOY` set
 to `true` only puts the newest build on Pages, straight away.
+
+Each build there also runs the anime stage. If it fails, the previous build's anime files are
+carried over, so the manga index is never held back by it. TMDB needs a read access token as a
+masked CI/CD variable named `TMDB_READ_TOKEN`; without it episode titles and stills are not
+updated and everything else still is. "Run pipeline" with `ANIME_ONLY` set to `true` adds new
+anime files to the newest build without building the manga index again. `EPISODE_MINUTES` sets
+how long TMDB is read for.
 
 A GitLab job may run for 3 hours, which is not enough to read all of AniList, so a build there
 differs from GitHub's:
@@ -150,3 +190,5 @@ daily runs stop, re-enable them from the Actions tab.
 
 This index is a cache of other sites' data and is not affiliated with any of them. Their terms
 apply to the data. The code in this repository is MIT-0 licensed.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.

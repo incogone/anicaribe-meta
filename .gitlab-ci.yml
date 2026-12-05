@@ -25,6 +25,12 @@ variables:
   FORCE_DEPLOY:
     value: "false"
     description: "true only puts the newest build here on Pages, now, and never builds"
+  ANIME_ONLY:
+    value: "false"
+    description: "true adds the anime files to the newest build here, without building the manga index again"
+  EPISODE_MINUTES:
+    value: "12"
+    description: "how long TMDB is read for episode lists; 25 for the first full read"
 
 pages:
   image: python:3.12-slim

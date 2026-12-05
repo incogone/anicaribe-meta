@@ -75,6 +75,11 @@ def write(args) -> int:
         latest["fallback"] = fallback
     latest["counts"] = manifest["counts"]
     latest["bytes"] = manifest.get("bytes")
+    # Only builds made with the anime stage hold the anime files (anime-*/); the app reads those
+    # from the newest copy that says it has them, which may be older than the newest copy.
+    anime = manifest.get("anime")
+    if anime:
+        latest["anime"] = {"built": anime.get("built"), "titles": anime.get("titles")}
     with open(args.out, "w", encoding="utf-8") as handle:
         json.dump(latest, handle, indent=2)
         handle.write("\n")

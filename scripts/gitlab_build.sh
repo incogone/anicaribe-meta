@@ -5,7 +5,9 @@
 #    publish it to this repository, and put it on GitLab Pages. A build takes 45 to 65 minutes.
 # 2. GitHub's copy cannot be read, and Pages does not yet serve the newest build here: put that
 #    build on Pages.
-# 3. Neither: exit with code 3, which .gitlab-ci.yml allows. A `pages` job that succeeds replaces
+# 3. ANIME_ONLY is "true": add the anime files to the newest build here without building the manga
+#    index again (about 15 minutes, 30 the first time TMDB is read), and publish that.
+# 4. Neither: exit with code 3, which .gitlab-ci.yml allows. A `pages` job that succeeds replaces
 #    the Pages site, so ending this way leaves it as it is, and costs seconds of CI time.
 #
 # The app reads GitLab's copy from Pages, not from the repository: GitLab allows only 60
@@ -25,17 +27,24 @@ build=false
 if [ "${FORCE_BUILD:-false}" = "true" ] || ! python scripts/pointer.py fresh latest.json --days "$days"; then
   build=true
 fi
+anime_only=false
+if [ "${ANIME_ONLY:-false}" = "true" ]; then
+  anime_only=true
+  build=false
+fi
 if [ "${FORCE_DEPLOY:-false}" = "true" ]; then
   # Only put the newest build here on Pages; never build.
   build=false
+  anime_only=false
 fi
-if [ "$build" = true ] && [ -z "${GITLAB_TOKEN:-}" ]; then
+if { [ "$build" = true ] || [ "$anime_only" = true ]; } && [ -z "${GITLAB_TOKEN:-}" ]; then
   # A build could not be published without it; the build already here can still go on Pages.
   echo "WARNING: the copy here needs a new build, but the GITLAB_TOKEN CI/CD variable is missing." >&2
   build=false
+  anime_only=false
 fi
 
-if [ "$build" = false ] && [ "${FORCE_DEPLOY:-false}" != "true" ]; then
+if [ "$build" = false ] && [ "$anime_only" = false ] && [ "${FORCE_DEPLOY:-false}" != "true" ]; then
   here=$(python scripts/pointer.py commit latest.json)
   served=$(python scripts/pointer.py commit "$pages_url/latest.json" 2> /dev/null || echo none)
   if [ "$here" = "$served" ]; then
@@ -53,7 +62,7 @@ apt-get install -y -qq --no-install-recommends git ca-certificates > /dev/null
 git config --global user.name "AniCaribe index (GitLab CI)"
 git config --global user.email "noreply@gitlab.com"
 
-if [ "$build" = true ]; then
+if [ "$build" = true ] || [ "$anime_only" = true ]; then
   remote="https://oauth2:${GITLAB_TOKEN}@gitlab.com/${project}.git"
   stamp=$(date -u +%Y%m%d-%H%M)
 
@@ -76,8 +85,27 @@ if [ "$build" = true ]; then
   #   new titles, titles releasing or about to, and the next stretch of the rest.
   # - The slower catalogues are read again once a month, not weekly, and a read stops after an
   #   hour; one that fails or stops short keeps its copy for another month.
-  python scripts/build.py --out out --cache cache --previous latest.json --refresh-after 28 \
-    --anilist-minutes 35 --slow-minutes 60
+  if [ "$build" = true ]; then
+    python scripts/build.py --out out --cache cache --previous latest.json --refresh-after 28 \
+      --anilist-minutes 35 --slow-minutes 60
+  else
+    # The newest build here, to which only the anime files are added.
+    git clone -q --depth 1 --branch data "$reader" out
+    rm -rf out/.git
+  fi
+
+  # The anime files. Never a reason not to publish the manga index: if the stage fails, the
+  # previous build's anime files are carried into this one.
+  if ! bash scripts/anime_stage.sh cache out; then
+    echo "WARNING: the anime stage failed" >&2
+    if [ "$anime_only" = true ]; then
+      exit 1
+    fi
+    if git clone -q --depth 1 --branch data "$reader" previous; then
+      python scripts/anime_pack.py carry previous out || true
+      rm -rf previous
+    fi
+  fi
 
   cd cache
   git init -q -b cache
@@ -90,7 +118,7 @@ if [ "$build" = true ]; then
   cd out
   git init -q -b data
   git add -A
-  git commit -q -m "Data $stamp"
+  git commit -q -m "Data $stamp$([ "$anime_only" = true ] && echo ' (anime files added)')"
   git tag "data-$stamp"
   git push -q --force "$remote" data "data-$stamp"
   sha=$(git rev-parse HEAD)
@@ -109,7 +137,7 @@ if [ "$build" = true ]; then
     # shellcheck disable=SC2086
     git push -q "$remote" --delete $old
   fi
-  echo "Built and published data $stamp on GitLab"
+  echo "Published data $stamp on GitLab"
 else
   git clone -q --depth 1 --branch data "$reader" out
   sha=$(git -C out rev-parse HEAD)

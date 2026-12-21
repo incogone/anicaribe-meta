@@ -4,11 +4,14 @@
 # 1. The copy here is a week old, so GitHub has stopped sending its builds: build the index here,
 #    publish it to this repository, and put it on GitLab Pages. A build takes 45 to 65 minutes.
 # 2. GitHub's copy cannot be read, and Pages does not yet serve the newest build here: put that
-#    build on Pages.
-# 3. ANIME_ONLY is "true": add the anime files to the newest build here without building the manga
-#    index again (about 15 minutes, 30 the first time TMDB is read), and publish that.
-# 4. Neither: exit with code 3, which .gitlab-ci.yml allows. A `pages` job that succeeds replaces
-#    the Pages site, so ending this way leaves it as it is, and costs seconds of CI time.
+#    build on Pages, adding the anime files to it first (as in 3) if it is one of GitHub's.
+# 3. ANIME_ONLY is "true", or the newest anime files here are a week old: add the anime files to
+#    the newest build here without building the manga index again (about 15 minutes, 30 the first
+#    time TMDB is read), and publish that. GitHub's builds have no anime files, so while GitHub
+#    sends its builds here, this is how the anime files stay fresh: once a week, on top of the
+#    newest of GitHub's builds.
+# 4. None of these: exit with code 3, which .gitlab-ci.yml allows. A `pages` job that succeeds
+#    replaces the Pages site, so ending this way leaves it as it is, and costs seconds of CI time.
 #
 # The app reads GitLab's copy from Pages, not from the repository: GitLab allows only 60
 # unauthenticated requests an hour from one IP address to the repository, and 1,000 every 50
@@ -31,6 +34,10 @@ anime_only=false
 if [ "${ANIME_ONLY:-false}" = "true" ]; then
   anime_only=true
   build=false
+elif [ "$build" = false ] && ! python scripts/pointer.py anime-fresh latest.json "$pages_url/latest.json" \
+    --days "${ANIME_AFTER_DAYS:-6.5}"; then
+  # The manga index here is recent (GitHub's), but its anime files are a week old or missing.
+  anime_only=true
 fi
 if [ "${FORCE_DEPLOY:-false}" = "true" ]; then
   # Only put the newest build here on Pages; never build.
@@ -54,6 +61,11 @@ if [ "$build" = false ] && [ "$anime_only" = false ] && [ "${FORCE_DEPLOY:-false
   if python scripts/pointer.py reachable "$github_latest" 2> /dev/null; then
     echo "Nothing to do: GitHub's copy can be read, so the app uses that and Pages is left as it is."
     exit 3
+  fi
+  if [ -n "${GITLAB_TOKEN:-}" ] && ! python scripts/pointer.py anime-fresh latest.json --days 36500 > /dev/null; then
+    # The newest build here is one of GitHub's, which has no anime files. Putting it on Pages as it
+    # is would take away the anime files Pages serves now, so they are added to it first.
+    anime_only=true
   fi
 fi
 

@@ -5,9 +5,11 @@
     python scripts/pointer.py fresh latest.json --days 6.5
     python scripts/pointer.py commit latest.json|URL
     python scripts/pointer.py reachable URL
+    python scripts/pointer.py anime-fresh latest.json|URL [...] --days 6.5
 
 `fresh` exits 0 when the build that latest.json points at is younger than --days, and 1 when it is
-older or cannot be read. `commit` prints the commit a latest.json (a file or an address) names, and
+older or cannot be read. `anime-fresh` does the same for the newest anime files any of the given
+copies holds. `commit` prints the commit a latest.json (a file or an address) names, and
 exits 1 if it cannot be read. `reachable` exits 0 when the address serves a latest.json.
 
 On GitLab the files are served by GitLab Pages, under a folder named after the commit. GitLab's raw
@@ -98,6 +100,25 @@ def fresh(args) -> int:
     return 0 if age < timedelta(days=args.days) else 1
 
 
+def anime_fresh(args) -> int:
+    """Exits 0 when any of the sources says it has anime files built less than --days ago."""
+    newest = None
+    for source in args.sources:
+        try:
+            built = (read(source).get("anime") or {}).get("built")
+            if built:
+                when = datetime.fromisoformat(built.replace("Z", "+00:00"))
+                newest = when if newest is None else max(newest, when)
+        except Exception as error:  # a copy that cannot be read has no anime files to offer
+            print(f"{source}: {error}", file=sys.stderr)
+    if newest is None:
+        print("No copy here has anime files; treating them as old")
+        return 1
+    age = datetime.now(timezone.utc) - newest
+    print(f"The newest anime files here were built {age.total_seconds() / 86400:.1f} days ago")
+    return 0 if age < timedelta(days=args.days) else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
@@ -115,8 +136,12 @@ def main() -> int:
     c.add_argument("source")
     r = commands.add_parser("reachable")
     r.add_argument("url")
+    a = commands.add_parser("anime-fresh")
+    a.add_argument("sources", nargs="+", help="latest.json files or addresses")
+    a.add_argument("--days", type=float, required=True)
     args = parser.parse_args()
-    return {"write": write, "fresh": fresh, "commit": commit, "reachable": reachable}[args.command](args)
+    handlers = {"write": write, "fresh": fresh, "commit": commit, "reachable": reachable, "anime-fresh": anime_fresh}
+    return handlers[args.command](args)
 
 
 if __name__ == "__main__":

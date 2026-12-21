@@ -3,8 +3,10 @@
 #
 # GitHub builds the index every day and copies each build here (scripts/copy_to_gitlab.sh). A
 # schedule runs this pipeline once a day. While GitHub's copy can be read, it ends within seconds.
-# If GitHub's copy cannot be read, the newest build here goes on Pages. If the copy here is a week
-# old, the index is built here, once a week, in 45 to 65 minutes, which stays inside the 400 CI
+# If GitHub's copy cannot be read, the newest build here goes on Pages. GitHub's builds have no
+# anime files, so once those here are a week old they are added to the newest build, in about 15
+# minutes. If the copy here is a week old, the whole index is built here, once a week, in 45 to 65
+# minutes. Either way this stays inside the 400 CI
 # minutes a month that GitLab's free plan includes. Running out of minutes only pauses the builds until the 1st; nothing
 # is ever charged. See scripts/gitlab_build.sh.
 #
@@ -19,6 +21,7 @@ workflow:
 variables:
   GIT_DEPTH: "1"
   BUILD_AFTER_DAYS: "6.5"
+  ANIME_AFTER_DAYS: "6.5"
   FORCE_BUILD:
     value: "false"
     description: "true builds the index now, however recent the copy here is"

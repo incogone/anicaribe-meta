@@ -94,7 +94,8 @@ Covers are stored short. `manifest.json` gives the address pattern for each kind
 ## Anime files
 
 Builds made on GitLab also carry the files behind the app's anime screens: title pages, episode
-lists, skip times, the airing calendar and recommendations. Their `latest.json` says so:
+lists, skip times, the airing calendar and recommendations. While GitHub builds the index, GitLab
+adds these files to the newest of GitHub's builds once a week. Their `latest.json` says so:
 
 ```json
 "anime": { "built": "2026-12-06T05:40:12Z", "titles": 21028 }

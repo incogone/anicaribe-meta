@@ -17,9 +17,29 @@ remote="https://oauth2:${GITLAB_TOKEN}@gitlab.com/${project}.git"
 # The data commit itself, so both copies hold the same commit, and its tag.
 git -C out push -q --force "$remote" data "data-${STAMP}"
 
-# The slower catalogues, so a build on GitLab starts from the same copies GitHub has.
+# The slower catalogues, so a build on GitLab starts from the same copies GitHub has. GitLab's cache
+# branch also holds the anime stage's work (anime-*.json.gz), which only GitLab makes, so GitHub's
+# copies are laid over GitLab's branch rather than replacing it. GitHub's copy of AniList replaces
+# GitLab's whole, as its number of files can differ.
 if git -C cache rev-parse -q --verify HEAD > /dev/null; then
-  git -C cache push -q --force "$remote" cache
+  rm -rf gitlab-cache
+  if git clone -q --depth 1 --branch cache "$remote" gitlab-cache; then
+    rm -rf gitlab-cache/.git
+  else
+    mkdir -p gitlab-cache
+  fi
+  if compgen -G "cache/anilist-*.json.gz" > /dev/null; then
+    rm -f gitlab-cache/anilist-*.json.gz
+  fi
+  tar -C cache --exclude=.git -cf - . | tar -C gitlab-cache -xf -
+  (
+    cd gitlab-cache
+    git init -q -b cache
+    git add -A
+    git commit -q -m "Catalogue copies $(date -u +%Y-%m-%d) (from GitHub)"
+    # Like GitHub's, the cache branch is always a single commit.
+    git push -q --force "$remote" cache
+  )
 fi
 
 # GitLab's own latest.json, which points at GitLab, with the code kept the same as GitHub's.

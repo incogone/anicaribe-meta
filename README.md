@@ -127,7 +127,7 @@ read on a PC.
 
 ## How it updates
 
-`.github/workflows/build.yml` runs every day at 04:23 UTC. It can also be started from the
+`.github/workflows/build.yml` runs every day at 04:37 UTC. It can also be started from the
 Actions tab. Tick "refresh" to read the weekly catalogues again straight away.
 
 1. `scripts/build.py` reads all of AniList (400 ids per request, at its rate limit) and all of

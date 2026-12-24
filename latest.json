@@ -1,20 +1,20 @@
 {
   "schema": 2,
-  "built": "2026-12-23T03:06:56Z",
-  "commit": "187c5d89822e3cee6bea250c1f0156a1d278581d",
-  "base": "https://cdn.jsdelivr.net/gh/incogone/anicaribe-meta@187c5d89822e3cee6bea250c1f0156a1d278581d/",
-  "fallback": "https://raw.githubusercontent.com/incogone/anicaribe-meta/187c5d89822e3cee6bea250c1f0156a1d278581d/",
+  "built": "2026-12-24T15:03:33Z",
+  "commit": "6f5fa4b59430c727986a8e963253cdd4fba796ea",
+  "base": "https://cdn.jsdelivr.net/gh/incogone/anicaribe-meta@6f5fa4b59430c727986a8e963253cdd4fba796ea/",
+  "fallback": "https://raw.githubusercontent.com/incogone/anicaribe-meta/6f5fa4b59430c727986a8e963253cdd4fba796ea/",
   "counts": {
-    "anime": 22778,
-    "manga": 144167,
-    "manhwa": 26940,
-    "manhua": 14383,
-    "mangaTotal": 334995,
-    "onlyOnMangadex": 59932,
+    "anime": 22784,
+    "manga": 144246,
+    "manhwa": 26943,
+    "manhua": 14382,
+    "mangaTotal": 335067,
+    "onlyOnMangadex": 59952,
     "onlyOnMyanimelist": 0,
-    "onlyOnMangaupdates": 96943,
-    "onlyOnServers": 33953,
-    "onAServer": 101379
+    "onlyOnMangaupdates": 96915,
+    "onlyOnServers": 33954,
+    "onAServer": 101383
   },
-  "bytes": 110759078
+  "bytes": 110765858
 }

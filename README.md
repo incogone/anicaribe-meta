@@ -1,9 +1,18 @@
 # AniCaribe metadata index
 
 A free, static index of anime and manga, including manhwa and manhua, built for the AniCaribe app.
-A GitHub Action rebuilds it every day, and jsDelivr serves it. Each build is also copied to
+GitHub Actions rebuild it every day, and jsDelivr serves it. Each build is also copied to
 [GitLab](https://gitlab.com/Incogone/anicaribe-meta), which builds it itself once a week if GitHub
 stops. There is no server.
+
+It is published as two packages, each with its own file that says where the newest one is:
+
+| Package | Start from | Holds |
+| --- | --- | --- |
+| The index | `latest.json` | Every anime and manga title, for search, lists and manga pages |
+| The anime files | `anime-latest.json` | Anime title pages, episode lists, skip times, the airing calendar and recommendations |
+
+Together they are over jsDelivr's limit of 150 MB, which counts for each package.
 
 | | Source | How often it is read |
 | --- | --- | --- |
@@ -93,16 +102,27 @@ Covers are stored short. `manifest.json` gives the address pattern for each kind
 
 ## Anime files
 
-Builds made on GitLab also carry the files behind the app's anime screens: title pages, episode
-lists, skip times, the airing calendar and recommendations. While GitHub builds the index, GitLab
-adds these files to the newest of GitHub's builds once a week. Their `latest.json` says so:
+The files behind the app's anime screens: title pages, episode lists, skip times, the airing
+calendar and recommendations. They are a package of their own, found through `anime-latest.json`:
 
-```json
-"anime": { "built": "2026-12-06T05:40:12Z", "titles": 21028 }
+```
+https://cdn.jsdelivr.net/gh/incogone/anicaribe-meta@main/anime-latest.json
 ```
 
-A build without them has no `anime` key, and the app reads them from the newest copy that has
-them. GitHub's builds leave them out to stay under jsDelivr's 150 MB limit.
+```json
+{
+  "built": "2026-12-25T16:20:00Z",
+  "commit": "<sha>",
+  "base": "https://cdn.jsdelivr.net/gh/incogone/anicaribe-meta@<sha>/",
+  "fallback": "https://raw.githubusercontent.com/incogone/anicaribe-meta/<sha>/",
+  "anime": { "built": "2026-12-25T16:20:00Z", "titles": 21100 }
+}
+```
+
+On GitLab Pages the anime files share the index's folder, and `latest.json` there says so with the
+same `anime` key. The app reads both and uses the newer files. If the host it picked stops
+answering, it reads the other one. Versions 1.1.5 build 10 to 12 only know the copy on Pages, so
+GitHub's `latest.json` must never have an `anime` key.
 
 | File | Contents |
 | --- | --- |
@@ -122,8 +142,7 @@ They are made by `scripts/anime_stage.sh` from AniList, [TMDB](https://www.themo
 TheTVDB ids), [Fribb's anime-lists](https://github.com/Fribb/anime-lists) (ids across sites) and
 [AniSkip](https://aniskip.com) (skip times). Each source has a time limit per build, and what it
 did not reach keeps its copy from the last build, so a few builds fill in what one cannot. The
-working copy is kept on the `cache` branch as `anime-*.json.gz`. The first one came from a full
-read on a PC.
+working copy is kept on the `anime-cache` branch. The first one came from a full read on a PC.
 
 ## How it updates
 
@@ -144,22 +163,43 @@ Actions tab. Tick "refresh" to read the weekly catalogues again straight away.
    repository secret: a GitLab personal access token with the `write_repository` scope. Without
    it the copy is skipped.
 
+### The anime files
+
+`.github/workflows/anime.yml` runs each time the workflow above ends, whatever its result, and runs
+`scripts/anime_github.sh`:
+
+1. `scripts/anime_stage.sh` makes the files, from the work kept on the `anime-cache` branch.
+2. They are pushed as the only commit on the `anime-data` branch, tagged `anime-YYYYMMDD-HHMM`. Only
+   the last 7 tags are kept.
+3. `anime-latest.json` on `main` is updated to point at it.
+4. The same commits and tag, and an `anime-latest.json`, are pushed to GitLab.
+
+It needs a TMDB read access token as the repository secret `TMDB_READ_TOKEN` or `TMDB_TOKEN`. Nothing
+is published if the package loses more than 10% of its titles or comes close to jsDelivr's limits.
+
+If GitHub was stopped for a long time, GitLab's copy of the work is ahead. To go on from it, delete
+the `anime-cache` branch on GitHub and run the workflow.
+
 ### On GitLab
 
-A pipeline schedule runs `.gitlab-ci.yml` once a day (`scripts/gitlab_build.sh`). While GitHub's
-copy can be read, it stops within seconds and leaves Pages as it is. If GitHub's copy cannot be
-read, it puts the newest build in the repository on Pages. Once the copy there is a week old,
-it runs the build on GitLab, publishes it to the repository the same way, and puts it on
-Pages. It needs the same token as a masked, protected CI/CD variable
-named `GITLAB_TOKEN`. "Run pipeline" with `FORCE_BUILD` set to `true` builds straight away, and `FORCE_DEPLOY` set
-to `true` only puts the newest build on Pages, straight away.
+A pipeline schedule runs `.gitlab-ci.yml` once a day (`scripts/gitlab_build.sh`). GitLab is the
+backup, so while GitHub's copy can be read, it stops within seconds and leaves Pages as it is, with
+one exception: once the anime files on Pages are a week old, it puts the newest index and anime
+files from GitHub there. That takes a few minutes. Otherwise:
 
-Each build there also runs the anime stage. If it fails, the previous build's anime files are
-carried over, so the manga index is never held back by it. TMDB needs a read access token as a
-masked CI/CD variable named `TMDB_READ_TOKEN`; without it episode titles and stills are not
-updated and everything else still is. "Run pipeline" with `ANIME_ONLY` set to `true` adds new
-anime files to the newest build without building the manga index again. `EPISODE_MINUTES` sets
-how long TMDB is read for.
+- If GitHub's copy cannot be read, it puts the newest of both in the repository on Pages.
+- Once the anime files in the repository are a week old, it makes them on GitLab, publishes them to
+  the repository the same way, and puts them on Pages.
+- Once the index in the repository is a week old, it does the same for the index. If the anime files
+  cannot be made then, the last ones are used again.
+
+It needs the same token as a masked, protected CI/CD variable named `GITLAB_TOKEN`, and a TMDB read
+access token as a masked one named `TMDB_READ_TOKEN`. "Run pipeline" takes these variables:
+
+- `FORCE_BUILD` set to `true` builds the index straight away.
+- `ANIME_ONLY` set to `true` makes the anime files straight away.
+- `FORCE_DEPLOY` set to `true` only puts the newest of both on Pages.
+- `EPISODE_MINUTES` sets how long TMDB is read for.
 
 A GitLab job may run for 3 hours, which is not enough to read all of AniList, so a build there
 differs from GitHub's:

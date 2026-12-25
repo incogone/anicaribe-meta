@@ -1,12 +1,12 @@
 # The GitLab copy of the index (gitlab.com/Incogone/anicaribe-meta), served by GitLab Pages at
 # https://incogone.gitlab.io/anicaribe-meta/latest.json.
 #
-# GitHub builds the index every day and copies each build here (scripts/copy_to_gitlab.sh). A
-# schedule runs this pipeline once a day. While GitHub's copy can be read, it ends within seconds.
-# If GitHub's copy cannot be read, the newest build here goes on Pages. GitHub's builds have no
-# anime files, so once those here are a week old they are added to the newest build, in about 15
-# minutes. If the copy here is a week old, the whole index is built here, once a week, in 45 to 65
-# minutes. Either way this stays inside the 400 CI
+# GitHub makes the index and the anime files every day and copies them here (scripts/copy_to_gitlab.sh
+# and scripts/anime_publish.sh). A schedule runs this pipeline once a day. While GitHub's copy can be
+# read, it ends within seconds, except once a week, when it puts the newest of both on Pages in a few
+# minutes. If GitHub's copy cannot be read, the newest here goes on Pages straight away. Once the
+# anime files here are a week old they are made here, in 15 to 40 minutes, and once the index here is
+# a week old it is built here, once a week, in 45 to 65 minutes. Either way this stays inside the 400 CI
 # minutes a month that GitLab's free plan includes. Running out of minutes only pauses the builds until the 1st; nothing
 # is ever charged. See scripts/gitlab_build.sh.
 #
@@ -27,10 +27,10 @@ variables:
     description: "true builds the index now, however recent the copy here is"
   FORCE_DEPLOY:
     value: "false"
-    description: "true only puts the newest build here on Pages, now, and never builds"
+    description: "true only puts the newest index and anime files here on Pages, now, and never builds"
   ANIME_ONLY:
     value: "false"
-    description: "true adds the anime files to the newest build here, without building the manga index again"
+    description: "true makes the anime files here now, without building the manga index again"
   EPISODE_MINUTES:
     value: "12"
     description: "how long TMDB is read for episode lists; 25 for the first full read"

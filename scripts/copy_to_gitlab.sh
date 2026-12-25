@@ -17,10 +17,11 @@ remote="https://oauth2:${GITLAB_TOKEN}@gitlab.com/${project}.git"
 # The data commit itself, so both copies hold the same commit, and its tag.
 git -C out push -q --force "$remote" data "data-${STAMP}"
 
-# The slower catalogues, so a build on GitLab starts from the same copies GitHub has. GitLab's cache
-# branch also holds the anime stage's work (anime-*.json.gz), which only GitLab makes, so GitHub's
-# copies are laid over GitLab's branch rather than replacing it. GitHub's copy of AniList replaces
-# GitLab's whole, as its number of files can differ.
+# The slower catalogues, so a build on GitLab starts from the same copies GitHub has. They are laid
+# over GitLab's branch rather than replacing it, so a catalogue only GitLab could read is kept.
+# GitHub's copy of AniList replaces GitLab's whole, as its number of files can differ. The anime
+# stage's work was on this branch until it got its own (anime-cache, see anime_publish.sh); it is
+# dropped here once GitLab has that branch.
 if git -C cache rev-parse -q --verify HEAD > /dev/null; then
   rm -rf gitlab-cache
   if git clone -q --depth 1 --branch cache "$remote" gitlab-cache; then
@@ -30,6 +31,9 @@ if git -C cache rev-parse -q --verify HEAD > /dev/null; then
   fi
   if compgen -G "cache/anilist-*.json.gz" > /dev/null; then
     rm -f gitlab-cache/anilist-*.json.gz
+  fi
+  if git ls-remote --exit-code --heads "$remote" anime-cache > /dev/null; then
+    rm -f gitlab-cache/anime-*.json.gz
   fi
   tar -C cache --exclude=.git -cf - . | tar -C gitlab-cache -xf -
   (

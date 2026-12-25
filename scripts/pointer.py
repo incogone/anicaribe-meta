@@ -1,20 +1,27 @@
-"""Writes latest.json, the file the app reads first, and answers questions about one.
+"""Writes latest.json and anime-latest.json, the files the app reads first, and answers questions
+about them.
 
     python scripts/pointer.py write --manifest out/manifest.json --commit SHA --host github|gitlab \
         --repo OWNER/NAME [--pages-url URL] --out latest.json
+    python scripts/pointer.py write-anime --manifest out-anime/anime-manifest.json --commit SHA \
+        --host github|gitlab --repo OWNER/NAME --out anime-latest.json
     python scripts/pointer.py fresh latest.json --days 6.5
     python scripts/pointer.py commit latest.json|URL
     python scripts/pointer.py reachable URL
     python scripts/pointer.py anime-fresh latest.json|URL [...] --days 6.5
+    python scripts/pointer.py anime-newer latest.json|URL THAN
 
 `fresh` exits 0 when the build that latest.json points at is younger than --days, and 1 when it is
 older or cannot be read. `anime-fresh` does the same for the newest anime files any of the given
-copies holds. `commit` prints the commit a latest.json (a file or an address) names, and
+copies holds. `anime-newer` exits 0 when the first copy's anime files are newer than the second's, or
+the second has none. `commit` prints the commit a latest.json (a file or an address) names, and
 exits 1 if it cannot be read. `reachable` exits 0 when the address serves a latest.json.
 
 On GitLab the files are served by GitLab Pages, under a folder named after the commit. GitLab's raw
 file addresses allow only 60 requests an hour from one IP address, which a few phones sharing one
-connection would use up; Pages allows 1,000 every 50 seconds.
+connection would use up; Pages allows 1,000 every 50 seconds. The anime package (anime-latest.json)
+is only kept in GitLab's repository for the pipeline there, which adds it to the folder on Pages; the
+app never reads GitLab's anime-latest.json.
 """
 from __future__ import annotations
 
@@ -88,6 +95,25 @@ def write(args) -> int:
     return 0
 
 
+def write_anime(args) -> int:
+    """anime-latest.json: the same shape as latest.json, for the package that holds only anime files."""
+    with open(args.manifest, encoding="utf-8") as handle:
+        anime = json.load(handle)
+    if args.host == "gitlab":
+        base, fallback = f"https://gitlab.com/{args.repo}/-/raw/{args.commit}/", None
+    else:
+        base, fallback = addresses(args.host, args.repo, args.commit, "")
+    latest = {"schema": 1, "built": anime["built"], "commit": args.commit, "host": args.host, "base": base}
+    if fallback:
+        latest["fallback"] = fallback
+    latest["bytes"] = anime.get("bytes")
+    latest["anime"] = {key: anime.get(key) for key in ("built", "titles", "withEpisodes", "withSkipTimes")}
+    with open(args.out, "w", encoding="utf-8") as handle:
+        json.dump(latest, handle, indent=2)
+        handle.write("\n")
+    return 0
+
+
 def fresh(args) -> int:
     try:
         with open(args.latest, encoding="utf-8") as handle:
@@ -100,17 +126,25 @@ def fresh(args) -> int:
     return 0 if age < timedelta(days=args.days) else 1
 
 
+def anime_built(source: str) -> datetime | None:
+    """When the anime files a copy holds were made; None when it has none or cannot be read."""
+    try:
+        built = (read(source).get("anime") or {}).get("built")
+        return datetime.fromisoformat(built.replace("Z", "+00:00")) if built else None
+    except Exception as error:  # a copy that cannot be read has no anime files to offer
+        print(f"{source}: {error}", file=sys.stderr)
+        return None
+
+
+def anime_newer(args) -> int:
+    here, there = anime_built(args.source), anime_built(args.than)
+    print(f"Anime files: {here or 'none'} in {args.source}, {there or 'none'} in {args.than}")
+    return 0 if here is not None and (there is None or here > there) else 1
+
+
 def anime_fresh(args) -> int:
     """Exits 0 when any of the sources says it has anime files built less than --days ago."""
-    newest = None
-    for source in args.sources:
-        try:
-            built = (read(source).get("anime") or {}).get("built")
-            if built:
-                when = datetime.fromisoformat(built.replace("Z", "+00:00"))
-                newest = when if newest is None else max(newest, when)
-        except Exception as error:  # a copy that cannot be read has no anime files to offer
-            print(f"{source}: {error}", file=sys.stderr)
+    newest = max(filter(None, map(anime_built, args.sources)), default=None)
     if newest is None:
         print("No copy here has anime files; treating them as old")
         return 1
@@ -129,6 +163,12 @@ def main() -> int:
     w.add_argument("--repo", required=True, help="owner/name on that host")
     w.add_argument("--pages-url", default=PAGES_URL, help="the GitLab Pages site, for --host gitlab")
     w.add_argument("--out", required=True)
+    wa = commands.add_parser("write-anime")
+    wa.add_argument("--manifest", required=True)
+    wa.add_argument("--commit", required=True)
+    wa.add_argument("--host", required=True, choices=["github", "gitlab"])
+    wa.add_argument("--repo", required=True, help="owner/name on that host")
+    wa.add_argument("--out", required=True)
     f = commands.add_parser("fresh")
     f.add_argument("latest")
     f.add_argument("--days", type=float, required=True)
@@ -139,8 +179,12 @@ def main() -> int:
     a = commands.add_parser("anime-fresh")
     a.add_argument("sources", nargs="+", help="latest.json files or addresses")
     a.add_argument("--days", type=float, required=True)
+    n = commands.add_parser("anime-newer")
+    n.add_argument("source")
+    n.add_argument("than")
     args = parser.parse_args()
-    handlers = {"write": write, "fresh": fresh, "commit": commit, "reachable": reachable, "anime-fresh": anime_fresh}
+    handlers = {"write": write, "write-anime": write_anime, "fresh": fresh, "commit": commit,
+                "reachable": reachable, "anime-fresh": anime_fresh, "anime-newer": anime_newer}
     return handlers[args.command](args)
 
 

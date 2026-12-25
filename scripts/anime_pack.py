@@ -15,13 +15,18 @@ published layout, grouped by AniList id (`id // 100`, about 10 KB compressed per
     anime-bundle/index.json.gz   the offline catalogue the app ships with
     anime-bundle/id-map.json.gz  AniList id -> MyAnimeList, TMDB, TVDB, Kitsu, AniDB, Simkl, Bangumi ids
 
-and records what it wrote under "anime" in manifest.json.
+and records what it wrote in anime-manifest.json, and under "anime" in manifest.json if OUT has one.
+
+The anime files are published as a package of their own (scripts/anime_publish.sh): with the manga
+index they would pass jsDelivr's 150 MB limit. GitLab Pages, which has no such limit, serves both in
+one folder, which `carry` puts together.
 
 Usage:
     python scripts/anime_pack.py publish WORK OUT        # WORK/data -> OUT/anime-*
     python scripts/anime_pack.py cache-pack WORK CACHE   # WORK -> CACHE/anime-*.json.gz
     python scripts/anime_pack.py cache-unpack CACHE WORK
-    python scripts/anime_pack.py carry PREVIOUS OUT      # copy a previous build's anime files into OUT
+    python scripts/anime_pack.py carry FROM OUT          # copy the anime files of another build into OUT
+    python scripts/anime_pack.py check OUT LATEST        # is OUT fit to replace what LATEST points at?
 """
 from __future__ import annotations
 
@@ -41,6 +46,12 @@ BUNDLE_DROP_FORMATS = {"MUSIC"}
 # Each cache file is kept under this, compressed, so that one can be committed through GitLab's
 # web API when the cache has to be seeded from a PC.
 CACHE_PART_BYTES = 14_000_000
+# jsDelivr serves packages up to 150 MB and files up to 20 MB; stop a little before either.
+MAX_PACKAGE_BYTES = 145_000_000
+MAX_FILE_BYTES = 19_000_000
+# A build that lost more than this share of the titles, or of those with episodes, is a fault.
+MAX_LOSS = 0.10
+SUMMARY = "anime-manifest.json"
 PUBLISHED = ("anime-detail", "anime-episodes", "anime-skip", "anime-mal", "anime-schedule", "anime-recs", "anime-bundle")
 
 
@@ -145,6 +156,7 @@ def publish(work: pathlib.Path, out: pathlib.Path) -> int:
         "files": files,
         "bytes": bytes_written,
     }
+    (out / SUMMARY).write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
     merge_manifest(out, summary)
     print(json.dumps(summary, indent=1))
     return 0
@@ -167,7 +179,7 @@ def merge_manifest(out: pathlib.Path, summary: dict | None) -> None:
 
 
 def carry(previous: pathlib.Path, out: pathlib.Path) -> int:
-    """Copies a previous build's anime files into OUT, when this build could not make its own."""
+    """Copies another build's anime files into OUT: an anime package, or a build that holds both."""
     found = False
     for name in PUBLISHED:
         if (previous / name).exists():
@@ -177,11 +189,35 @@ def carry(previous: pathlib.Path, out: pathlib.Path) -> int:
     if (previous / "anime-backdrops.json.gz").exists():
         shutil.copyfile(previous / "anime-backdrops.json.gz", out / "anime-backdrops.json.gz")
     summary = None
-    if found and (previous / "manifest.json").exists():
+    if found and (previous / SUMMARY).exists():
+        summary = read_json(previous / SUMMARY)
+        shutil.copyfile(previous / SUMMARY, out / SUMMARY)
+    elif found and (previous / "manifest.json").exists():
         summary = read_json(previous / "manifest.json").get("anime")
     merge_manifest(out, summary)
-    print("carried the previous build's anime files" if found else "the previous build had no anime files")
-    return 0
+    print(f"carried the anime files of {previous}" if found else f"{previous} holds no anime files")
+    return 0 if found else 1
+
+
+def check(out: pathlib.Path, latest: pathlib.Path) -> int:
+    """Exits 1 when OUT's anime files should not replace the ones LATEST points at."""
+    summary = read_json(out / SUMMARY)
+    problems = []
+    sizes = {path: path.stat().st_size for path in out.rglob("*") if path.is_file() and ".git" not in path.parts}
+    if sum(sizes.values()) > MAX_PACKAGE_BYTES:
+        problems.append(f"the package is {sum(sizes.values()) / 1e6:.0f} MB, too close to jsDelivr's limit of 150")
+    problems += [f"{path.relative_to(out)} is {size / 1e6:.0f} MB, too close to jsDelivr's limit of 20"
+                 for path, size in sizes.items() if size > MAX_FILE_BYTES]
+    previous = (read_json(latest).get("anime") or {}) if latest.exists() else {}
+    for key in ("titles", "withEpisodes"):
+        before, now = previous.get(key) or 0, summary.get(key) or 0
+        if now == 0 or now < before * (1 - MAX_LOSS):
+            problems.append(f"{key} went from {before} to {now}")
+    for problem in problems:
+        print(f"ERROR: not publishing: {problem}", file=sys.stderr)
+    if not problems:
+        print(f"fit to publish: {len(sizes)} files, {sum(sizes.values()) / 1e6:.1f} MB, {summary['titles']} titles")
+    return 1 if problems else 0
 
 
 # ---------------------------------------------------------------- the work cache
@@ -267,11 +303,12 @@ def cache_unpack(cache: pathlib.Path, work: pathlib.Path) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 3 or argv[0] not in {"publish", "cache-pack", "cache-unpack", "carry"}:
+    if len(argv) != 3 or argv[0] not in {"publish", "cache-pack", "cache-unpack", "carry", "check"}:
         print(__doc__)
         return 2
     command, first, second = argv[0], pathlib.Path(argv[1]), pathlib.Path(argv[2])
-    return {"publish": publish, "cache-pack": cache_pack, "cache-unpack": cache_unpack, "carry": carry}[command](first, second)
+    commands = {"publish": publish, "cache-pack": cache_pack, "cache-unpack": cache_unpack, "carry": carry, "check": check}
+    return commands[command](first, second)
 
 
 if __name__ == "__main__":

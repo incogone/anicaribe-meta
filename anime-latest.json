@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "built": "2026-12-25T14:29:59Z",
+  "commit": "d051699db787c11979e71d375b50bed04216d958",
+  "host": "github",
+  "base": "https://cdn.jsdelivr.net/gh/incogone/anicaribe-meta@d051699db787c11979e71d375b50bed04216d958/",
+  "fallback": "https://raw.githubusercontent.com/incogone/anicaribe-meta/d051699db787c11979e71d375b50bed04216d958/",
+  "bytes": 42970094,
+  "anime": {
+    "built": "2026-12-25T14:29:59Z",
+    "titles": 21075,
+    "withEpisodes": 8021,
+    "withSkipTimes": 896
+  }
+}

@@ -1,0 +1,42 @@
+name: Build anime
+
+# Makes the anime files (title pages, episode lists, skip times, the calendar, recommendations) as a
+# package of their own, once the manga index of the day is done. See scripts/anime_github.sh.
+on:
+  workflow_run:
+    workflows: ["Build metadata"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      episode_minutes:
+        description: "How many minutes to read TMDB for"
+        default: "12"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-anime
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build and publish the anime files
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          GITLAB_PROJECT: Incogone/anicaribe-meta
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN || secrets.TMDB_TOKEN }}
+          EPISODE_MINUTES: ${{ inputs.episode_minutes || '12' }}
+        run: bash scripts/anime_github.sh

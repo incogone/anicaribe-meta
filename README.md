@@ -100,6 +100,25 @@ Covers are stored short. `manifest.json` gives the address pattern for each kind
 - `mal:…` is a MyAnimeList cover
 - `mu:…` is a MangaUpdates cover
 
+## Manga releases
+
+The app's manga schedule reads one small file of its own, on the `releases` branch, made every two
+hours by `scripts/releases_build.py`:
+
+```
+https://raw.githubusercontent.com/incogone/anicaribe-meta/releases/releases.json.gz
+```
+
+| Key | Contents |
+| --- | --- |
+| `titles` | AniList id → its releases of the last 60 days, newest first: `[when, chapter, [groups…]]` |
+| `next` | AniList id → the next chapter of each group that keeps a steady pace: `[when, chapter, group, days between chapters]` |
+
+`when` is a Unix time, or a `YYYY-MM-DD` text when only the day is known. The releases are from
+[MangaUpdates](https://www.mangaupdates.com/releases). Nobody publishes future chapter dates, so
+`next` is an estimate: the last release plus the group's usual gap. In December 2026, 87% of these
+estimates were within a day of the chapter.
+
 ## Anime files
 
 The files behind the app's anime screens: title pages, episode lists, skip times, the airing

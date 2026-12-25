@@ -1,0 +1,57 @@
+name: Manga releases
+
+# Which manga chapters came out lately and when the next ones are expected, for the app's manga
+# schedule. A run reads a few pages of MangaUpdates' release list and takes under a minute, so it
+# can run often, apart from the daily index. See scripts/releases_build.py.
+on:
+  schedule:
+    - cron: "23 */2 * * *"  # every two hours
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Read the last 60 days again, not only the newest"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: manga-releases
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Read the newest releases
+        run: |
+          git clone -q --depth 1 --branch releases "https://github.com/${{ github.repository }}.git" previous || mkdir -p previous
+          full=""
+          if [ "${{ inputs.full }}" = "true" ]; then full="--full"; fi
+          python scripts/releases_build.py --out out-releases --previous previous $full
+
+      - name: Publish
+        run: bash scripts/releases_publish.sh out-releases "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+
+      # For when GitHub cannot be reached. A failure here never fails the run.
+      - name: Copy to GitLab
+        continue-on-error: true
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          if [ -z "$GITLAB_TOKEN" ]; then echo "No GITLAB_TOKEN secret, so nothing is copied."; exit 0; fi
+          bash scripts/releases_publish.sh out-releases "https://oauth2:${GITLAB_TOKEN}@gitlab.com/Incogone/anicaribe-meta.git"
+
+      - name: Refresh jsDelivr
+        continue-on-error: true
+        run: curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}@releases/releases.json.gz"

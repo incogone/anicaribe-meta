@@ -1,15 +1,15 @@
 {
   "schema": 1,
-  "built": "2026-12-25T15:07:17Z",
-  "commit": "72e697850abfb03e9d5a16a08ae61960335c4dc7",
+  "built": "2026-12-26T14:37:14Z",
+  "commit": "d843acc64fe6a697d8e0ae4972888818b5189cfa",
   "host": "github",
-  "base": "https://cdn.jsdelivr.net/gh/incogone/anicaribe-meta@72e697850abfb03e9d5a16a08ae61960335c4dc7/",
-  "fallback": "https://raw.githubusercontent.com/incogone/anicaribe-meta/72e697850abfb03e9d5a16a08ae61960335c4dc7/",
-  "bytes": 42979204,
+  "base": "https://cdn.jsdelivr.net/gh/incogone/anicaribe-meta@d843acc64fe6a697d8e0ae4972888818b5189cfa/",
+  "fallback": "https://raw.githubusercontent.com/incogone/anicaribe-meta/d843acc64fe6a697d8e0ae4972888818b5189cfa/",
+  "bytes": 43014769,
   "anime": {
-    "built": "2026-12-25T15:07:17Z",
-    "titles": 21075,
-    "withEpisodes": 8021,
-    "withSkipTimes": 911
+    "built": "2026-12-26T14:37:14Z",
+    "titles": 21082,
+    "withEpisodes": 8023,
+    "withSkipTimes": 944
   }
 }
